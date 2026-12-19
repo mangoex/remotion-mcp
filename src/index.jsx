@@ -1,4 +1,4 @@
-﻿import React from "react";
+import React from "react";
 import { Composition, registerRoot } from "remotion";
 import { Bots2meReel } from "./Bots2meReel.jsx";
 
