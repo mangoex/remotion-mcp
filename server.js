@@ -13,6 +13,7 @@ const RENDERS_DIR = "/data/renders";
 fs.mkdirSync(RENDERS_DIR, { recursive: true });
 
 let cachedBundleLocation = null;
+const jobs = new Map();
 
 async function getBundleLocation() {
   if (!cachedBundleLocation) {
@@ -25,7 +26,7 @@ async function getBundleLocation() {
 
 const server = new McpServer({
   name: "RemotionMCP",
-  version: "1.1.0",
+  version: "1.2.0",
 });
 
 server.tool(
@@ -43,6 +44,7 @@ server.tool(
             chrome_path: chromePath,
             chrome_available: fs.existsSync(chromePath),
             renders_dir: RENDERS_DIR,
+            active_jobs: [...jobs.values()].filter((j) => j.status === "processing").length,
           }),
         },
       ],
@@ -63,8 +65,27 @@ server.tool(
 );
 
 server.tool(
+  "remotion_job_status",
+  "Consulta el estado de un renderizado en segundo plano por job_id.",
+  {
+    job_id: z.string().describe("ID devuelto por remotion_render_reel"),
+  },
+  async ({ job_id }) => {
+    const job = jobs.get(job_id);
+    if (!job) {
+      return {
+        content: [{ type: "text", text: JSON.stringify({ status: "not_found", job_id }) }],
+      };
+    }
+    return {
+      content: [{ type: "text", text: JSON.stringify(job) }],
+    };
+  }
+);
+
+server.tool(
   "remotion_render_reel",
-  "Renderiza un Reel vertical 9:16 (1080x1920) con la plantilla de marca en Remotion y lo guarda como MP4 en /data/renders.",
+  "Inicia en segundo plano el renderizado de un Reel vertical 9:16 (1080x1920) y devuelve un job_id de inmediato.",
   {
     output_name: z.string().describe("Nombre del archivo sin extensión, ej. bots2me_prueba_01"),
     brand: z.string().optional().default("BOTS2ME"),
@@ -79,46 +100,73 @@ server.tool(
   async ({ output_name, brand, hook, points, cta, duration_seconds, primary_color, text_color, accent_color }) => {
     const safeName = output_name.replace(/[^a-zA-Z0-9_-]/g, "_");
     const outputLocation = path.join(RENDERS_DIR, `${safeName}.mp4`);
-    const bundleLocation = await getBundleLocation();
+    const jobId = `${safeName}_${Date.now()}`;
 
-    const inputProps = {
-      brand,
-      hook,
-      points,
-      cta,
-      primaryColor: primary_color,
-      textColor: text_color,
-      accentColor: accent_color,
-    };
-
-    const composition = await selectComposition({
-      serveUrl: bundleLocation,
-      id: "Bots2meReel",
-      inputProps,
-      browserExecutable: process.env.REMOTION_CHROME_EXECUTABLE_PATH || "/usr/bin/chromium",
+    jobs.set(jobId, {
+      job_id: jobId,
+      file: `${safeName}.mp4`,
+      status: "processing",
+      started_at: new Date().toISOString(),
     });
 
-    await renderMedia({
-      composition: {
-        ...composition,
-        durationInFrames: Math.round(duration_seconds * 30),
-      },
-      serveUrl: bundleLocation,
-      codec: "h264",
-      outputLocation,
-      inputProps,
-      browserExecutable: process.env.REMOTION_CHROME_EXECUTABLE_PATH || "/usr/bin/chromium",
-    });
+    (async () => {
+      try {
+        const bundleLocation = await getBundleLocation();
+        const inputProps = {
+          brand,
+          hook,
+          points,
+          cta,
+          primaryColor: primary_color,
+          textColor: text_color,
+          accentColor: accent_color,
+        };
+
+        const composition = await selectComposition({
+          serveUrl: bundleLocation,
+          id: "Bots2meReel",
+          inputProps,
+          browserExecutable: process.env.REMOTION_CHROME_EXECUTABLE_PATH || "/usr/bin/chromium",
+        });
+
+        await renderMedia({
+          composition: {
+            ...composition,
+            durationInFrames: Math.round(duration_seconds * 30),
+          },
+          serveUrl: bundleLocation,
+          codec: "h264",
+          outputLocation,
+          inputProps,
+          browserExecutable: process.env.REMOTION_CHROME_EXECUTABLE_PATH || "/usr/bin/chromium",
+        });
+
+        jobs.set(jobId, {
+          ...jobs.get(jobId),
+          status: "completed",
+          path: outputLocation,
+          finished_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.error("Render error:", err);
+        jobs.set(jobId, {
+          ...jobs.get(jobId),
+          status: "failed",
+          error: String(err),
+          finished_at: new Date().toISOString(),
+        });
+      }
+    })();
 
     return {
       content: [
         {
           type: "text",
           text: JSON.stringify({
-            status: "rendered",
+            status: "processing",
+            job_id: jobId,
             file: `${safeName}.mp4`,
-            path: outputLocation,
-            duration_seconds,
+            message: "Render iniciado en segundo plano. Usa remotion_job_status o remotion_list_renders para verificar.",
           }),
         },
       ],
@@ -149,5 +197,5 @@ app.get("/health", (_req, res) => res.json({ ok: true }));
 
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`RemotionMCP v1.1 escuchando en http://0.0.0.0:${PORT}/mcp`);
+  console.log(`RemotionMCP v1.2 (async) escuchando en http://0.0.0.0:${PORT}/mcp`);
 });
