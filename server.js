@@ -26,7 +26,7 @@ async function getBundleLocation() {
 
 const server = new McpServer({
   name: "RemotionMCP",
-  version: "1.2.0",
+  version: "1.3.0",
 });
 
 server.tool(
@@ -54,12 +54,20 @@ server.tool(
 
 server.tool(
   "remotion_list_renders",
-  "Lista los videos renderizados en /data/renders.",
+  "Lista los videos renderizados en /data/renders con su ruta de descarga.",
   {},
   async () => {
     const files = fs.readdirSync(RENDERS_DIR).filter((f) => !f.startsWith("."));
     return {
-      content: [{ type: "text", text: JSON.stringify({ files }) }],
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            files,
+            urls: files.map((f) => `/renders/${f}`),
+          }),
+        },
+      ],
     };
   }
 );
@@ -99,12 +107,7 @@ server.tool(
   },
   async ({ output_name, brand, hook, points, cta, duration_seconds, primary_color, text_color, accent_color }) => {
     const safeName = output_name.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const outputLocation = path.join(RENDERS_DIR, `${safeName}.mp4`);
-    const jobId = `${safeName}_${Date.now()}`;
-
-    jobs.set(jobId, {
-      job_id: jobId,
-      file: `${safeName}.mp4`,
+    const fileName = `${safeName}.mp4`; const outputLocation = path.join(RENDERS_DIR, fileName); const jobId = `${safeName}_${Date.now()}`;  jobs.set(jobId, { job_id: jobId, file: fileName, url: `/renders/${fileName}`,
       status: "processing",
       started_at: new Date().toISOString(),
     });
@@ -145,27 +148,7 @@ server.tool(
           ...jobs.get(jobId),
           status: "completed",
           path: outputLocation,
-          finished_at: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.error("Render error:", err);
-        jobs.set(jobId, {
-          ...jobs.get(jobId),
-          status: "failed",
-          error: String(err),
-          finished_at: new Date().toISOString(),
-        });
-      }
-    })();
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            status: "processing",
-            job_id: jobId,
-            file: `${safeName}.mp4`,
+          url: `/renders/${fileName}`, finished_at: new Date().toISOString(), }); } catch (err) { console.error("Render error:", err); jobs.set(jobId, { ...jobs.get(jobId), status: "failed", error: String(err), finished_at: new Date().toISOString(), }); } })();  return { content: [ { type: "text", text: JSON.stringify({ status: "processing", job_id: jobId, file: fileName, url: `/renders/${fileName}`,
             message: "Render iniciado en segundo plano. Usa remotion_job_status o remotion_list_renders para verificar.",
           }),
         },
@@ -176,6 +159,7 @@ server.tool(
 
 const app = express();
 app.use(express.json());
+app.use("/renders", express.static(RENDERS_DIR));
 
 app.post("/mcp", async (req, res) => {
   try {
@@ -197,5 +181,5 @@ app.get("/health", (_req, res) => res.json({ ok: true }));
 
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`RemotionMCP v1.2 (async) escuchando en http://0.0.0.0:${PORT}/mcp`);
+  console.log(`RemotionMCP v1.3 escuchando en http://0.0.0.0:${PORT}/mcp`);
 });
