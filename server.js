@@ -32,7 +32,7 @@ async function getBundleLocation() {
 
 const server = new McpServer({
   name: "RemotionMCP",
-  version: "1.4.0",
+  version: "1.5.0",
 });
 
 server.tool(
@@ -100,19 +100,33 @@ server.tool(
 
 server.tool(
   "remotion_render_reel",
-  "Inicia en segundo plano el renderizado de un Reel vertical 9:16 (1080x1920) y devuelve un job_id de inmediato.",
+  "Inicia en segundo plano el renderizado de un Reel vertical 9:16 (1080x1920) con audio y subtítulos VTT opcionales, y devuelve un job_id de inmediato.",
   {
-    output_name: z.string().describe("Nombre del archivo sin extensión, ej. bots2me_prueba_01"),
+    output_name: z.string().describe("Nombre del archivo sin extensión, ej. bots2me_reel_01"),
     brand: z.string().optional().default("BOTS2ME"),
     hook: z.string().describe("Frase de apertura (0-3 segundos)"),
     points: z.array(z.string()).min(1).max(5).describe("Lista de 1 a 5 puntos cortos del desarrollo"),
     cta: z.string().describe("Llamado a la acción final"),
-    duration_seconds: z.number().min(10).max(60).optional().default(15),
+    duration_seconds: z.number().min(10).max(90).optional().default(30),
     primary_color: z.string().optional().default("#0F172A"),
     text_color: z.string().optional().default("#F8FAFC"),
     accent_color: z.string().optional().default("#10B981"),
+    audio_url: z.string().optional().default("").describe("URL pública del MP3 de voz para incrustar en el video"),
+    subtitles_vtt: z.string().optional().default("").describe("Contenido completo del archivo .vtt para subtítulos dinámicos"),
   },
-  async ({ output_name, brand, hook, points, cta, duration_seconds, primary_color, text_color, accent_color }) => {
+  async ({
+    output_name,
+    brand,
+    hook,
+    points,
+    cta,
+    duration_seconds,
+    primary_color,
+    text_color,
+    accent_color,
+    audio_url,
+    subtitles_vtt,
+  }) => {
     const safeName = output_name.replace(/[^a-zA-Z0-9_-]/g, "_");
     const fileName = `${safeName}.mp4`;
     const fileUrl = buildFileUrl(fileName);
@@ -124,6 +138,8 @@ server.tool(
       file: fileName,
       url: fileUrl,
       status: "processing",
+      has_audio: Boolean(audio_url),
+      has_subtitles: Boolean(subtitles_vtt),
       started_at: new Date().toISOString(),
     });
 
@@ -138,6 +154,8 @@ server.tool(
           primaryColor: primary_color,
           textColor: text_color,
           accentColor: accent_color,
+          audioUrl: audio_url,
+          subtitlesVtt: subtitles_vtt,
         };
 
         const composition = await selectComposition({
@@ -186,6 +204,8 @@ server.tool(
             job_id: jobId,
             file: fileName,
             url: fileUrl,
+            has_audio: Boolean(audio_url),
+            has_subtitles: Boolean(subtitles_vtt),
             message: "Render iniciado en segundo plano. Usa remotion_job_status o remotion_list_renders para verificar.",
           }),
         },
@@ -195,7 +215,7 @@ server.tool(
 );
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 app.use("/renders", express.static(RENDERS_DIR));
 
 app.post("/mcp", async (req, res) => {
@@ -218,5 +238,5 @@ app.get("/health", (_req, res) => res.json({ ok: true }));
 
 const PORT = Number(process.env.PORT || 3000);
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`RemotionMCP v1.4 escuchando en http://0.0.0.0:${PORT}/mcp`);
+  console.log(`RemotionMCP v1.5 (audio + VTT) escuchando en http://0.0.0.0:${PORT}/mcp`);
 });

@@ -1,11 +1,44 @@
 import React from "react";
 import {
   AbsoluteFill,
+  Audio,
   useCurrentFrame,
   useVideoConfig,
   interpolate,
   spring,
 } from "remotion";
+
+function parseVtt(vttText) {
+  if (!vttText || typeof vttText !== "string") return [];
+  const blocks = vttText.replace(/\r\n/g, "\n").split(/\n\n+/);
+  const cues = [];
+
+  const toSeconds = (t) => {
+    const parts = t.trim().replace(",", ".").split(":");
+    if (parts.length === 3) {
+      return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+    }
+    if (parts.length === 2) {
+      return Number(parts[0]) * 60 + Number(parts[1]);
+    }
+    return 0;
+  };
+
+  for (const block of blocks) {
+    const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+    const timeLineIdx = lines.findIndex((l) => l.includes("-->"));
+    if (timeLineIdx === -1) continue;
+    const [startRaw, endRaw] = lines[timeLineIdx].split("-->");
+    const text = lines.slice(timeLineIdx + 1).join(" ").trim();
+    if (!text) continue;
+    cues.push({
+      start: toSeconds(startRaw),
+      end: toSeconds(endRaw.split(" ")[0]),
+      text,
+    });
+  }
+  return cues;
+}
 
 export const Bots2meReel = ({
   brand = "BOTS2ME",
@@ -19,10 +52,13 @@ export const Bots2meReel = ({
   primaryColor = "#0F172A",
   textColor = "#F8FAFC",
   accentColor = "#10B981",
+  audioUrl = "",
+  subtitlesVtt = "",
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
 
+  const currentSec = frame / fps;
   const totalSec = durationInFrames / fps;
   const hookEnd = 3.5 * fps;
   const ctaStart = Math.max(hookEnd + fps * 2, (totalSec - 4.5) * fps);
@@ -34,16 +70,15 @@ export const Bots2meReel = ({
     extrapolateRight: "clamp",
   });
 
-  // Movimiento continuo del fondo
+  const cues = parseVtt(subtitlesVtt);
+  const activeCue = cues.find((c) => currentSec >= c.start && currentSec <= c.end);
+
   const bgShiftX = interpolate(frame, [0, durationInFrames], [-80, 80]);
   const bgShiftY = interpolate(frame, [0, durationInFrames], [60, -60]);
   const gridOffset = (frame * 0.8) % 64;
-
-  // Pulso sutil para elementos vivos
   const pulse = 1 + Math.sin(frame / 10) * 0.04;
   const glowOpacity = 0.28 + Math.sin(frame / 18) * 0.08;
 
-  // Cálculo del paso actual en el desarrollo
   const bodyFrame = Math.max(0, frame - hookEnd);
   const bodyDuration = Math.max(1, ctaStart - hookEnd);
   const segmentDuration = bodyDuration / points.length;
@@ -59,7 +94,6 @@ export const Bots2meReel = ({
     { extrapolateRight: "clamp" }
   );
 
-  // Animación de entrada por escena
   const sceneFrame = isHook ? frame : isCta ? frame - ctaStart : localPointFrame;
   const enter = spring({
     frame: sceneFrame,
@@ -81,7 +115,9 @@ export const Bots2meReel = ({
         overflow: "hidden",
       }}
     >
-      {/* Cuadrícula sutil en movimiento */}
+      {audioUrl ? <Audio src={audioUrl} /> : null}
+
+      {/* Cuadrícula en movimiento */}
       <div
         style={{
           position: "absolute",
@@ -135,7 +171,7 @@ export const Bots2meReel = ({
           padding: "88px 68px 72px 68px",
         }}
       >
-        {/* Header Glassmorphism */}
+        {/* Header */}
         <div
           style={{
             display: "flex",
@@ -164,13 +200,7 @@ export const Bots2meReel = ({
                 transform: `scale(${pulse})`,
               }}
             />
-            <span
-              style={{
-                fontSize: 30,
-                fontWeight: 800,
-                letterSpacing: 3,
-              }}
-            >
+            <span style={{ fontSize: 30, fontWeight: 800, letterSpacing: 3 }}>
               {brand}
             </span>
           </div>
@@ -183,7 +213,7 @@ export const Bots2meReel = ({
               letterSpacing: 1.5,
               textTransform: "uppercase",
               backgroundColor: "rgba(16, 185, 129, 0.12)",
-              border: `1px solid rgba(16, 185, 129, 0.35)`,
+              border: "1px solid rgba(16, 185, 129, 0.35)",
               padding: "12px 24px",
               borderRadius: 999,
             }}
@@ -192,7 +222,7 @@ export const Bots2meReel = ({
           </div>
         </div>
 
-        {/* Zona central animada */}
+        {/* Escena central */}
         <div
           style={{
             flex: 1,
@@ -218,7 +248,7 @@ export const Bots2meReel = ({
               </div>
               <div
                 style={{
-                  fontSize: 82,
+                  fontSize: 80,
                   fontWeight: 900,
                   lineHeight: 1.08,
                   letterSpacing: -1.5,
@@ -270,18 +300,11 @@ export const Bots2meReel = ({
                     padding: "12px 24px",
                   }}
                 >
-                  <span
-                    style={{
-                      fontSize: 30,
-                      fontWeight: 800,
-                      color: accentColor,
-                    }}
-                  >
+                  <span style={{ fontSize: 30, fontWeight: 800, color: accentColor }}>
                     PASO {pointIndex + 1}
                   </span>
                 </div>
 
-                {/* Indicador visual tipo onda/bot */}
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   {[0, 1, 2, 3].map((i) => (
                     <div
@@ -300,7 +323,7 @@ export const Bots2meReel = ({
 
               <div
                 style={{
-                  fontSize: 64,
+                  fontSize: 62,
                   fontWeight: 800,
                   lineHeight: 1.16,
                   letterSpacing: -0.8,
@@ -309,7 +332,6 @@ export const Bots2meReel = ({
                 {points[pointIndex]}
               </div>
 
-              {/* Barra interna del paso */}
               <div
                 style={{
                   width: "100%",
@@ -357,13 +379,7 @@ export const Bots2meReel = ({
               >
                 Actívalo hoy
               </div>
-              <div
-                style={{
-                  fontSize: 66,
-                  fontWeight: 900,
-                  lineHeight: 1.12,
-                }}
-              >
+              <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 1.12 }}>
                 ¿Listo para vender en automático?
               </div>
               <div
@@ -375,7 +391,7 @@ export const Bots2meReel = ({
                   borderRadius: 28,
                   fontSize: 48,
                   fontWeight: 900,
-                  boxShadow: `0 18px 50px rgba(16, 185, 129, 0.45)`,
+                  boxShadow: "0 18px 50px rgba(16, 185, 129, 0.45)",
                   transform: `scale(${pulse})`,
                 }}
               >
@@ -383,6 +399,35 @@ export const Bots2meReel = ({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Subtítulos dinámicos sincronizados (VTT) */}
+        <div
+          style={{
+            minHeight: 140,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            marginBottom: 24,
+          }}
+        >
+          {activeCue ? (
+            <div
+              style={{
+                backgroundColor: "rgba(15, 23, 42, 0.88)",
+                border: `1.5px solid rgba(16, 185, 129, 0.55)`,
+                borderRadius: 22,
+                padding: "18px 34px",
+                fontSize: 38,
+                fontWeight: 800,
+                textAlign: "center",
+                lineHeight: 1.25,
+                boxShadow: "0 14px 36px rgba(0, 0, 0, 0.45)",
+              }}
+            >
+              {activeCue.text}
+            </div>
+          ) : null}
         </div>
 
         {/* Footer + Barra de progreso */}
